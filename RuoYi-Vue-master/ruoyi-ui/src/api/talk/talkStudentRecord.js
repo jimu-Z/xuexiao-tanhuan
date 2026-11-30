@@ -8,11 +8,12 @@ export function getPreviewText(content) {
 }
 
 // 查询谈话记录管理列表
-export function listTalkrecord(query) {
+export function listTalkrecord(query, signal) {
   return request({
     url: '/ruoyi-system/talkrecord/list',
     method: 'get',
-    params: query
+    params: query,
+    signal
   })
 }
 

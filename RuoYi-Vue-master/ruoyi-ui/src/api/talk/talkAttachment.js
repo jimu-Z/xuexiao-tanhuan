@@ -1,7 +1,7 @@
 import request from '@/utils/request'
 
-export function listAttachment(sessionId) {
-  return request({ url: '/ruoyi-system/talkattachment/list/' + sessionId, method: 'get' })
+export function listAttachment(sessionId, signal) {
+  return request({ url: '/ruoyi-system/talkattachment/list/' + sessionId, method: 'get', signal })
 }
 
 export function uploadAttachment(formData) {

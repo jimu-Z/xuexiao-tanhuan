@@ -346,6 +346,7 @@ export default {
     return {
       historyOpen: false, historyUploadKey: 0, historyFile: null, historyRows: [], historyToken: '', historyLoading: false, historySubmitted: false, historyUnknown: false, historySummary: null,
       loading: true,
+      listController: null,
       ids: [],
       single: true,
       multiple: true,
@@ -399,6 +400,9 @@ export default {
     this.loadTagLabels()
     this.getList()
   },
+  beforeDestroy() {
+    if (this.listController) this.listController.abort()
+  },
   methods: {
     openHistoryImport() { this.historyUploadKey++; this.historyOpen = true; this.historyFile = null; this.historyRows = []; this.historyToken = ''; this.historySubmitted = false; this.historyUnknown = false; this.historySummary = null },
     downloadHistory() { downloadHistoryTemplate().then(blob => saveAs(blob, '历史谈话导入模板.xlsx')).catch(error => this.$modal.msgError(error.message || '模板下载失败')) },
@@ -448,9 +452,13 @@ export default {
       }).catch(() => { console.warn('标签映射加载失败，使用硬编码兜底') })
     },
     getList() {
+      if (this.listController) this.listController.abort()
+      this.listController = new AbortController()
+      const { signal } = this.listController
       this.loading = true
       this.queryParams.talkType = this.talkTypeFilter === 'all' ? null : this.talkTypeFilter
-      listTalksession(this.queryParams).then(response => {
+      listTalksession(this.queryParams, signal).then(response => {
+        if (signal.aborted) return
         this.sessionList = response.rows
         this.expandedSessionIds = (this.expandedSessionIds || []).filter(id =>
           this.sessionList.some(row => row.sessionId === id))
@@ -458,33 +466,44 @@ export default {
           .forEach(row => this.handleExpand(row, true))
         this.total = response.total
         this.loading = false
-        this.loadTagsBatch()
-        this.loadRecordCounts()
+        this.loadTagsBatch(signal)
+        this.loadRecordCounts(signal)
         // 删除最后一页最后一条数据时回退页码
         if (this.sessionList.length === 0 && this.queryParams.pageNum > 1) {
           this.queryParams.pageNum--
           this.getList()
         }
-      }).catch(() => { this.loading = false; this.$modal.msgError('加载列表失败') })
+      }).catch(error => {
+        if (signal.aborted) return
+        this.sessionList = []
+        this.total = 0
+        this.loading = false
+        if (!error || (typeof error !== 'string' && !error.notificationShown)) {
+          this.$modal.msgError('加载列表失败')
+        }
+      })
     },
-    loadTagsBatch() {
+    loadTagsBatch(signal) {
       const ids = this.sessionList.map(s => s.sessionId)
       if (ids.length === 0) return
-      getBatchTags(ids).then(res => {
+      getBatchTags(ids, signal).then(res => {
+        if (signal.aborted) return
         const data = res.data || {}
         Object.keys(data).forEach(k => {
           this.$set(this.tagMap, Number(k), data[k] || [])
         })
-      }).catch(() => { console.warn('批量加载标签失败') })
+      }).catch(() => {
+        if (!signal.aborted) console.warn('批量加载标签失败')
+      })
     },
-    loadRecordCounts() {
+    loadRecordCounts(signal) {
       const ids = this.sessionList.map(s => s.sessionId)
       if (ids.length === 0) return
       Promise.all(ids.map(id =>
-        listTalkrecord({ sessionId: id, pageSize: 1 }).then(res => {
-          this.$set(this.recordCounts, id, res.total || 0)
+        listTalkrecord({ sessionId: id, pageSize: 1 }, signal).then(res => {
+          if (!signal.aborted) this.$set(this.recordCounts, id, res.total || 0)
         }).catch(() => {
-          this.$set(this.recordCounts, id, 0)
+          if (!signal.aborted) this.$set(this.recordCounts, id, 0)
         })
       ))
     },
@@ -505,14 +524,16 @@ export default {
       }
       if (!expanded) return
       if (row._records !== undefined) return
+      const { signal } = this.listController
       this.$set(row, '_loadingRecords', true)
       // 加载附件
-      listAttachment(row.sessionId).then(res => {
-        this.$set(row, '_attachments', res.data || [])
+      listAttachment(row.sessionId, signal).then(res => {
+        if (!signal.aborted) this.$set(row, '_attachments', res.data || [])
       }).catch(() => {
-        this.$set(row, '_attachments', [])
+        if (!signal.aborted) this.$set(row, '_attachments', [])
       })
-      listTalkrecord({ sessionId: row.sessionId, pageSize: 999 }).then(res => {
+      listTalkrecord({ sessionId: row.sessionId, pageSize: 999 }, signal).then(res => {
+        if (signal.aborted) return
         const records = res.rows || []
         this.$set(this.recordCounts, row.sessionId, res.total !== undefined ? res.total : records.length)
         if (records.length === 0) {
@@ -539,14 +560,15 @@ export default {
 
         // Batch fetch uncached students
         Promise.all(uncachedIds.map(id =>
-          getTalk(id).then(stu => {
-            if (stu.data) {
+          getTalk(id, signal).then(stu => {
+            if (!signal.aborted && stu.data) {
               this.$set(this.studentCache, id, { studentName: stu.data.studentName, studentCode: stu.data.studentCode })
             }
           }).catch(() => {
-            this.$set(this.studentCache, id, { studentName: '-', studentCode: '-' })
+            if (!signal.aborted) this.$set(this.studentCache, id, { studentName: '-', studentCode: '-' })
           })
         )).then(() => {
+          if (signal.aborted) return
           const enriched = records.map(r => {
             const cached = this.studentCache[r.studentId] || {}
             return {
@@ -558,11 +580,13 @@ export default {
           this.$set(row, '_records', enriched)
           this.$set(row, '_loadingRecords', false)
         }).catch(() => {
+          if (signal.aborted) return
           this.$set(row, '_records', [])
           this.$set(row, '_loadingRecords', false)
           this.$modal.msgError('加载学生信息失败')
         })
       }).catch(() => {
+        if (signal.aborted) return
         this.$set(row, '_records', [])
         this.$set(row, '_loadingRecords', false)
         this.$modal.msgError('加载记录失败')

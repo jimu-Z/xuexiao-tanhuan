@@ -40,10 +40,11 @@ export function listTalk(query) {
 }
 
 // 查询学生信息管理详细
-export function getTalk(studentId) {
+export function getTalk(studentId, signal) {
   return request({
     url: '/ruoyi-system/talk/byId/' + studentId,
-    method: 'get'
+    method: 'get',
+    signal
   })
 }
 

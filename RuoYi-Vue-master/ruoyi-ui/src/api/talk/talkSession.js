@@ -2,11 +2,12 @@ import request from '@/utils/request'
 import { TALK_LABELS } from '@/utils/talkLabels'
 
 // 查询谈话会话管理列表
-export function listTalksession(query) {
+export function listTalksession(query, signal) {
   return request({
     url: '/ruoyi-system/talksession/list',
     method: 'get',
-    params: query
+    params: query,
+    signal
   })
 }
 
@@ -61,11 +62,12 @@ export function getParticipants(sessionId) {
 }
 
 // 批量获取会话标签
-export function getBatchTags(sessionIds) {
+export function getBatchTags(sessionIds, signal) {
   return request({
     url: '/ruoyi-system/talksession/session-tags/batch',
     method: 'get',
-    params: { sessionIds: sessionIds.join(',') }
+    params: { sessionIds: sessionIds.join(',') },
+    signal
   })
 }
 
